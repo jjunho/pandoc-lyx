@@ -137,7 +137,11 @@ test: $(OUT_DIR)/core.lyx $(OUT_DIR)/multicol.lyx $(OUT_DIR)/tcolorbox.lyx $(OUT
 	     | $(PANDOC) -s -t ./$(WRITER) -o "$$td/lt.lyx"; \
 	   lyx $$udir -e pdflatex "$$td/lt.lyx" >/dev/null 2>"$$err" && [ ! -s "$$err" ] || { echo "FAIL: longtable lyx export"; cat "$$err"; exit 1; }; \
 	   grep -Fq '\begin{longtable}[c]{ll}' "$$td/lt.tex" && grep -Fq '\endhead' "$$td/lt.tex" || { echo "FAIL: longtable tex"; exit 1; }; \
-	   echo "  edge cases (spans, figure, natbib/bibtex, dynamic quotes, longtable) OK"; \
+	   printf '::: {.footnotesize}\n```text\ncode line\n```\n\n> quote line\n\n| verse line\n:::\n\n::: {.small .compact}\n1) item one\n:::\n\n```{.tiny}\ndirect size\n```\n' \
+	     | $(PANDOC) -s -t ./$(WRITER)+enumitem -o "$$td/sz.lyx"; \
+	   lyx $$udir -e pdflatex "$$td/sz.lyx" >/dev/null 2>"$$err" && [ ! -s "$$err" ] || { echo "FAIL: div size propagation lyx export"; cat "$$err"; exit 1; }; \
+	   grep -Fq '{\footnotesize code~line}' "$$td/sz.tex" && grep -Fq '{\footnotesize quote line}' "$$td/sz.tex" && grep -Fq '{\footnotesize verse line}' "$$td/sz.tex" && grep -Fq '{\small item one}' "$$td/sz.tex" && grep -Fq '{\tiny direct~size}' "$$td/sz.tex" || { echo "FAIL: div size propagation tex"; cat "$$td/sz.tex"; exit 1; }; \
+	   echo "  edge cases (spans, figure, natbib/bibtex, dynamic quotes, longtable, div-size) OK"; \
 	 fi
 	@echo "All tests passed."
 

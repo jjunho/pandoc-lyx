@@ -1530,6 +1530,7 @@ local function render_list(blk, layout_name, depth, opts, list_opts)
   local list_style = list_attrs and list_attrs.style or nil
   local list_delim = list_attrs and list_attrs.delimiter or nil
   local list_start = list_attrs and list_attrs.start or 1
+  local lo = state.inline.size and { size = state.inline.size } or nil
   for idx, item in ipairs(blk.content) do
     local head_inlines = nil
     local deeper = {}
@@ -1544,7 +1545,7 @@ local function render_list(blk, layout_name, depth, opts, list_opts)
         elseif b.t == 'OrderedList' then
           table.insert(deeper, render_list(b, 'Enumerate', depth + 1, opts, nil))
         elseif b.t == 'Para' or b.t == 'Plain' then
-          table.insert(deeper, LAY('Standard', S.Inlines(b.content, opts)))
+          table.insert(deeper, LAY_OPTS('Standard', S.Inlines(b.content, opts), lo))
         else
           table.insert(deeper, S.Blocks({ b }, opts))
         end
@@ -1552,6 +1553,7 @@ local function render_list(blk, layout_name, depth, opts, list_opts)
       end
     end
     local arg = T('')
+    local has_arg = false
     if idx == 1 and use_enumitem then
       local arg_parts = {}
       if blk.t == 'OrderedList' then
@@ -1567,6 +1569,7 @@ local function render_list(blk, layout_name, depth, opts, list_opts)
         table.insert(arg_parts, list_opts)
       end
       if #arg_parts > 0 then
+        has_arg = true
         arg = INS(
           'Argument',
           '1',
@@ -1575,7 +1578,12 @@ local function render_list(blk, layout_name, depth, opts, list_opts)
         ) .. cr
       end
     end
-    local entry = LAY(layout_name, arg .. (head_inlines or T('')))
+    local entry
+    if has_arg and lo then
+      entry = LAY(layout_name, arg .. T('\\size ' .. lo.size) .. cr .. (head_inlines or T('')))
+    else
+      entry = LAY_OPTS(layout_name, arg .. (head_inlines or T('')), lo)
+    end
     if #deeper > 0 then
       entry = entry .. cr .. T('\\begin_deeper') .. cr .. concat(deeper, cr) .. cr .. T('\\end_deeper')
     end
@@ -1883,6 +1891,7 @@ end
 
 S.Block.DefinitionList = function(blk, opts)
   local parts = {}
+  local lo = state.inline.size and { size = state.inline.size } or nil
   for _, pair in ipairs(blk.content) do
     local prev_protect = state.protect_spaces
     state.protect_spaces = true
@@ -1898,14 +1907,14 @@ S.Block.DefinitionList = function(blk, opts)
         else
           maybe_insert_separator(deeper, prev_deeper_blk, b)
           if b.t == 'Para' or b.t == 'Plain' then
-            table.insert(deeper, LAY('Standard', S.Inlines(b.content, opts)))
+            table.insert(deeper, LAY_OPTS('Standard', S.Inlines(b.content, opts), lo))
           else
             table.insert(deeper, S.Blocks({ b }, opts))
           end
           prev_deeper_blk = b
         end
       end
-      local entry = LAY('Description', term .. T(' ') .. (head_inlines or T('')))
+      local entry = LAY_OPTS('Description', term .. T(' ') .. (head_inlines or T('')), lo)
       if #deeper > 0 then
         entry = entry .. cr .. T('\\begin_deeper') .. cr .. concat(deeper, cr) .. cr .. T('\\end_deeper')
       end
@@ -1916,21 +1925,24 @@ S.Block.DefinitionList = function(blk, opts)
 end
 
 S.Block.CodeBlock = function(blk)
+  local sz = find_size_class(blk.classes) or state.inline.size
+  local lo = sz and { size = sz } or nil
   local parts = {}
   for line in (blk.text .. '\n'):gmatch('([^\n]*)\n') do
-    table.insert(parts, LAY('LyX-Code', E(line)))
+    table.insert(parts, LAY_OPTS('LyX-Code', E(line), lo))
   end
   return concat(parts, cr)
 end
 
 S.Block.BlockQuote = function(blk, opts)
   local parts = {}
+  local lo = state.inline.size and { size = state.inline.size } or nil
   local i = 1
   local n = #blk.content
   while i <= n do
     local b = blk.content[i]
     if b.t == 'Para' or b.t == 'Plain' then
-      table.insert(parts, LAY('Quote', S.Inlines(b.content, opts)))
+      table.insert(parts, LAY_OPTS('Quote', S.Inlines(b.content, opts), lo))
       i = i + 1
     else
       local deeper = {}
@@ -2009,7 +2021,8 @@ S.Block.LineBlock = function(blk, opts)
     end
     table.insert(rendered_lines, rendered)
   end
-  return LAY('Verse', concat(rendered_lines, INS('Newline', 'newline', nil, nil)))
+  local lo = state.inline.size and { size = state.inline.size } or nil
+  return LAY_OPTS('Verse', concat(rendered_lines, INS('Newline', 'newline', nil, nil)), lo)
 end
 
 S.Block.RawBlock = function(blk)
