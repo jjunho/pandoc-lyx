@@ -49,7 +49,7 @@ Enabling an extension both activates its writer support and declares the corresp
 | Extension | LyX module | Enabled syntax |
 | --- | --- | --- |
 | `+multicol` | `multicol` | `::: {.multicol cols="2"}` (optional `.ragged` / `ragged="true"`) and `[]{.columnbreak}` |
-| `+tcolorbox` | `tcolorbox` | `::: {.colorbox}` or `::: {.tcolorbox}` (optional `title="..."`, `options="..."`) |
+| `+tcolorbox` | `tcolorbox` | `::: {.colorbox}` or `::: {.tcolorbox}` (optional `title="..."`, `options="..."` / `opts="..."`) |
 | `+enumitem` | `enumitem` | Alphabetical/Roman ordered lists (`A.`, `a.`, `I.`, `i.`), `::: {.compact}`, and `list-opts="..."` |
 
 To declare additional raw LyX modules (for use with raw LyX blocks or custom templates), pass `lyx-modules` in YAML metadata or `-V lyx-modules=theorems-std`.

@@ -1048,46 +1048,71 @@ local function merge_div_opts(blk, base_opts, opts)
   return o
 end
 
+local TCOLORBOX_TITLE_ESCAPES = {
+  ['\\'] = '\\textbackslash{}',
+  ['{']  = '\\{',
+  ['}']  = '\\}',
+  ['[']  = '\\lbrack{}',
+  [']']  = '\\rbrack{}',
+}
+
+local function escape_tcolorbox_title(s)
+  return s:gsub('[\\{}%[%]]', TCOLORBOX_TITLE_ESCAPES)
+end
+
 local render_div
 
-local function render_div_content(blks, div_opts, opts)
-  if not blks or #blks == 0 then return T('') end
+local function render_div_content(blks, div_opts, opts, leading_inset)
   div_opts = div_opts or {}
   local inside_inset = div_opts.inside_inset
   local parts = {}
   local sep = inside_inset and cr or blankline
-  for _, b in ipairs(blks) do
-    if b.t == 'Para' then
-      table.insert(parts, LAY_OPTS(inside_inset and 'Plain Layout' or 'Standard', S.Inlines(b.content, opts), div_opts))
-    elseif b.t == 'Plain' then
-      table.insert(parts, LAY_OPTS('Plain Layout', S.Inlines(b.content, opts), div_opts))
-    elseif b.t == 'Table' then
-      local t_opts = clone_opts(div_opts)
-      t_opts.align = table_default_align(b, div_opts.align)
-      if not t_opts.align or t_opts.align == '' then t_opts.noindent = true end
-      local cw = (b.attributes and b.attributes.colwidths) or t_opts.colwidths
-      local stretch = (b.attributes and b.attributes.arraystretch) or t_opts.arraystretch
-      local rendered = wrap_arraystretch(render_table(b, opts, t_opts.table_style, cw), stretch)
-      table.insert(parts, LAY_OPTS(inside_inset and 'Plain Layout' or 'Standard', rendered, t_opts))
-    elseif b.t == 'BulletList' then
-      table.insert(parts, render_list(b, 'Itemize', 1, opts, div_opts.list_opts))
-    elseif b.t == 'OrderedList' then
-      table.insert(parts, render_list(b, 'Enumerate', 1, opts, div_opts.list_opts))
-    elseif b.t == 'Div' then
-      table.insert(parts, render_div(b, div_opts, opts))
-    elseif b.t == 'RawBlock' and (b.format:match('tex') or b.format:match('latex')) then
-      table.insert(parts, LAY(inside_inset and 'Plain Layout' or 'Standard', ERT(b.text)))
-    else
-      table.insert(parts, S.Blocks({b}, opts))
+  local consumed_leading = false
+  if blks and #blks > 0 then
+    for idx, b in ipairs(blks) do
+      local prefix = T('')
+      if idx == 1 and leading_inset ~= nil and (b.t == 'Para' or b.t == 'Plain') then
+        prefix = leading_inset
+        consumed_leading = true
+      end
+      if b.t == 'Para' then
+        table.insert(parts, LAY_OPTS(inside_inset and 'Plain Layout' or 'Standard', prefix .. S.Inlines(b.content, opts), div_opts))
+      elseif b.t == 'Plain' then
+        table.insert(parts, LAY_OPTS('Plain Layout', prefix .. S.Inlines(b.content, opts), div_opts))
+      elseif b.t == 'Table' then
+        local t_opts = clone_opts(div_opts)
+        t_opts.align = table_default_align(b, div_opts.align)
+        if not t_opts.align or t_opts.align == '' then t_opts.noindent = true end
+        local cw = (b.attributes and b.attributes.colwidths) or t_opts.colwidths
+        local stretch = (b.attributes and b.attributes.arraystretch) or t_opts.arraystretch
+        local rendered = wrap_arraystretch(render_table(b, opts, t_opts.table_style, cw), stretch)
+        table.insert(parts, LAY_OPTS(inside_inset and 'Plain Layout' or 'Standard', rendered, t_opts))
+      elseif b.t == 'BulletList' then
+        table.insert(parts, render_list(b, 'Itemize', 1, opts, div_opts.list_opts))
+      elseif b.t == 'OrderedList' then
+        table.insert(parts, render_list(b, 'Enumerate', 1, opts, div_opts.list_opts))
+      elseif b.t == 'Div' then
+        table.insert(parts, render_div(b, div_opts, opts))
+      elseif b.t == 'RawBlock' and (b.format:match('tex') or b.format:match('latex')) then
+        table.insert(parts, LAY(inside_inset and 'Plain Layout' or 'Standard', ERT(b.text)))
+      else
+        table.insert(parts, S.Blocks({b}, opts))
+      end
     end
+  end
+  if leading_inset ~= nil and not consumed_leading then
+    table.insert(parts, 1, LAY('Plain Layout', leading_inset))
+  end
+  if #parts == 0 then
+    return inside_inset and LAY('Plain Layout', T('')) or T('')
   end
   return concat(parts, sep)
 end
 
-local function render_inset_blocks(blks, div_opts, opts)
+local function render_inset_blocks(blks, div_opts, opts, leading_inset)
   local o = clone_opts(div_opts)
   o.inside_inset = true
-  return render_div_content(blks, o, opts)
+  return render_div_content(blks, o, opts, leading_inset)
 end
 
 render_div = function(blk, base_opts, opts)
@@ -1103,44 +1128,38 @@ render_div = function(blk, base_opts, opts)
     return LAY(wrap_layout, INS('VSpace', sz, nil, nil))
   end
   if ext_enabled('tcolorbox') and (blk.classes:includes('colorbox') or blk.classes:includes('tcolorbox')) then
-    local parts = {}
     local opt_items = {}
     local box_title = blk.attributes.title
     if box_title and box_title ~= '' then
-      table.insert(opt_items, 'title={' .. box_title .. '}')
+      table.insert(opt_items, 'title={' .. escape_tcolorbox_title(box_title) .. '}')
     end
     local box_options = blk.attributes.options or blk.attributes.opts
     if box_options and box_options ~= '' then
       table.insert(opt_items, box_options)
     end
+    local leading = nil
     if #opt_items > 0 then
-      table.insert(parts, LAY('Plain Layout',
-        INS('Argument', '1', {{key = 'status', val = 'open'}},
-          LAY('Plain Layout', E(table.concat(opt_items, ', '))))))
+      leading = INS('Argument', '1', {{key = 'status', val = 'open'}},
+        LAY('Plain Layout', E(table.concat(opt_items, ', '))), true)
     end
-    local body = render_inset_blocks(blk.content, div_opts, opts)
-    if render_doc(body) ~= '' then
-      table.insert(parts, body)
-    end
-    local inner = INS('Flex', 'Color Box', {{key = 'status', val = 'open'}}, concat(parts, cr))
+    local body = render_inset_blocks(blk.content, div_opts, opts, leading)
+    local inner = INS('Flex', 'Color Box', {{key = 'status', val = 'open'}}, body)
     return LAY_OPTS(wrap_layout, inner, div_opts)
   end
   if ext_enabled('multicol') and blk.classes:includes('multicol') then
-    local parts = {}
+    local lead_parts = {}
     local cols = blk.attributes.cols
     if cols and cols ~= '' then
-      table.insert(parts, LAY('Plain Layout',
-        INS('Argument', '1', {{key = 'status', val = 'open'}}, LAY('Plain Layout', T(cols)))))
+      table.insert(lead_parts, INS('Argument', '1', {{key = 'status', val = 'open'}},
+        LAY('Plain Layout', T(cols)), true))
     end
     local is_ragged = blk.classes:includes('ragged') or blk.attributes.ragged == 'true'
     if is_ragged then
-      table.insert(parts, LAY('Plain Layout', ERT('\\raggedcolumns')))
+      table.insert(lead_parts, ERT('\\raggedcolumns{}'))
     end
-    local body = render_inset_blocks(blk.content, div_opts, opts)
-    if render_doc(body) ~= '' then
-      table.insert(parts, body)
-    end
-    local inner = INS('Flex', 'Multiple Columns', {{key = 'status', val = 'open'}}, concat(parts, cr))
+    local leading = (#lead_parts > 0) and concat(lead_parts) or nil
+    local body = render_inset_blocks(blk.content, div_opts, opts, leading)
+    local inner = INS('Flex', 'Multiple Columns', {{key = 'status', val = 'open'}}, body)
     return LAY_OPTS(wrap_layout, inner, div_opts)
   end
   if inside_inset or div_opts.align or div_opts.noindent or div_opts.spacing or div_opts.size
