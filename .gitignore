@@ -1,0 +1,5 @@
+test/output/
+*.lyx~
+.DS_Store
+*.swp
+*~
