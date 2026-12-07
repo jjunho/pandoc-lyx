@@ -51,7 +51,7 @@ $endfor$\end_modules
 $endif$
 \maintain_unincluded_children no
 \language $lyx-language$
-\language_package default
+\language_package $lyx-language-package$
 \inputencoding utf8
 \fontencoding auto
 \font_roman $lyx-font-roman$
@@ -479,7 +479,7 @@ local function raw_meta_str(m)
   if is_doc(m) then
     return render_doc(m)
   end
-  if m.t == 'MetaString' then
+  if m.t == 'MetaString' or m.t == 'RawBlock' or m.t == 'RawInline' or m.t == 'CodeBlock' or m.t == 'Code' then
     return m.text or ''
   end
   local buf = {}
@@ -517,6 +517,7 @@ local function raw_meta_str(m)
     m.t == 'MetaInlines'
     or m.t == 'MetaBlocks'
     or pandoc.utils.type(m) == 'Inlines'
+    or pandoc.utils.type(m) == 'Blocks'
     or pandoc.utils.type(m) == 'List'
   then
     walk(m.c or m)
@@ -531,18 +532,18 @@ local function meta_lines(m)
   end
   local out = {}
   local pt = pandoc.utils.type(m)
-  if pt == 'List' or (type(m) == 'table' and m.t == nil and #m > 0) then
-    for _, item in ipairs(m) do
-      local s = raw_meta_str(item)
+  if pt == 'Blocks' or (type(m) == 'table' and m.t == 'MetaBlocks') then
+    for _, blk in ipairs(m) do
+      local s = blk.text or raw_meta_str(blk)
       for ln in (s .. '\n'):gmatch('([^\n]*)\n') do
         if ln ~= '' then
           table.insert(out, ln)
         end
       end
     end
-  elseif type(m) == 'table' and m.t == 'MetaBlocks' then
-    for _, blk in ipairs(m) do
-      local s = blk.text or raw_meta_str(blk)
+  elseif pt == 'List' or (type(m) == 'table' and m.t == nil and #m > 0) then
+    for _, item in ipairs(m) do
+      local s = raw_meta_str(item)
       for ln in (s .. '\n'):gmatch('([^\n]*)\n') do
         if ln ~= '' then
           table.insert(out, ln)
@@ -2197,9 +2198,11 @@ local function prepare_template_vars(doc, opts)
   end
 
   local lyx_ver = get_opt_str(meta, vars, 'lyx-version')
+  local lang_pkg = get_opt_str(meta, vars, 'lyx-language-package')
   vars['lyx-version'] = (lyx_ver ~= '') and lyx_ver or '2.5'
   vars['lyx-textclass'] = state.textclass
   vars['lyx-language'] = lyx_lang
+  vars['lyx-language-package'] = (lang_pkg ~= '') and lang_pkg or 'default'
   vars['lyx-non-tex-fonts'] = non_tex and 'true' or 'false'
   vars['lyx-font-roman'] = format_font_pair(font_roman, non_tex)
   vars['lyx-font-sans'] = format_font_pair(font_sans, non_tex)

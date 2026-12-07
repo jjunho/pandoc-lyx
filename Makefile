@@ -110,9 +110,12 @@ test: $(OUT_DIR)/core.lyx $(OUT_DIR)/multicol.lyx $(OUT_DIR)/tcolorbox.lyx $(OUT
 	 echo "$$out" | grep -Fqx 'theorems-std' || { echo "FAIL: -V lyx-modules"; exit 1; }; \
 	 echo "$$out" | grep -Fqx 'multicol' || { echo "FAIL: +multicol module"; exit 1; }; \
 	 echo "$$out" | grep -Fqx '\begin_layout Chapter' || { echo "FAIL: --top-level-division=chapter"; exit 1; }; \
-	 out2=$$(printf 'Hi\n' | $(PANDOC) -s -V lyx-textclass=memoir -t ./$(WRITER)); \
+	 out2=$$(printf 'Hi\n' | $(PANDOC) -s -V lyx-textclass=memoir -V lyx-language-package=none -t ./$(WRITER)); \
 	 echo "$$out2" | grep -Fqx '\textclass memoir' || { echo "FAIL: -V lyx-textclass"; exit 1; }; \
-	 echo "  CLI flags (-H, -V, --top-level-division) OK"
+	 echo "$$out2" | grep -Fqx '\language_package none' || { echo "FAIL: -V lyx-language-package"; exit 1; }; \
+	 out3=$$(printf -- '---\nheader-includes: |\n  ```{=latex}\n  \\usepackage[bidi=basic]{babel}\n  ```\n---\n\nHi\n' | $(PANDOC) -s -t ./$(WRITER)); \
+	 echo "$$out3" | grep -Fqx '\usepackage[bidi=basic]{babel}' || { echo "FAIL: header-includes MetaBlocks"; exit 1; }; \
+	 echo "  CLI flags (-H, -V, --top-level-division, lyx-language-package, MetaBlocks) OK"
 	@# Verify HTML colspan/rowspan, Figure caption+label+width=50%, natbib+biblio, and dynamic quotes
 	@if command -v lyx >/dev/null 2>&1; then \
 	   td=$$(mktemp -d); err=$$(mktemp); udir=""; \

@@ -77,6 +77,7 @@ Standard Pandoc LaTeX/document variables work out of the box in YAML frontmatter
 | `table-style` | `booktabs` (default), `grid`, `borderless` | Table borders (also per-table via `{.booktabs}`, `{.grid}`, `{.borderless}`) |
 | `center-tables` | `true` | Center tables by default |
 | `lyx-modules` | YAML list or `-V` | Extra entries in `\begin_modules` |
+| `lyx-language-package` | `default`, `auto`, `babel`, `none` | `\language_package` (default: `default`; use `none` to configure `babel` manually in `header-includes`) |
 | `lyx-quotes-style` | `english`, `french`, `german`, … | `\quotes_style` |
 
 ### Custom templates and defaults files
