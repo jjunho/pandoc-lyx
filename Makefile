@@ -133,7 +133,11 @@ test: $(OUT_DIR)/core.lyx $(OUT_DIR)/multicol.lyx $(OUT_DIR)/tcolorbox.lyx $(OUT
 	   lyx $$udir -e pdflatex "$$td/bib.lyx" >/dev/null 2>"$$err" && [ ! -s "$$err" ] || { echo "FAIL: bib/quotes lyx export"; cat "$$err"; exit 1; }; \
 	   grep -Fq '\og Bonjour\fg{}' "$$td/bib.tex" || { echo "FAIL: French dynamic quotes"; exit 1; }; \
 	   grep -Fq '\citep[cf.][p.' "$$td/bib.tex" && grep -Fq '\bibliography{refs}' "$$td/bib.tex" || { echo "FAIL: natbib/bibtex"; exit 1; }; \
-	   echo "  edge cases (spans, figure, natbib/bibtex, dynamic quotes) OK"; \
+	   printf '::: {.longtable .center}\n| A | B |\n|---|---|\n| 1 | 2 |\n:::\n' \
+	     | $(PANDOC) -s -t ./$(WRITER) -o "$$td/lt.lyx"; \
+	   lyx $$udir -e pdflatex "$$td/lt.lyx" >/dev/null 2>"$$err" && [ ! -s "$$err" ] || { echo "FAIL: longtable lyx export"; cat "$$err"; exit 1; }; \
+	   grep -Fq '\begin{longtable}[c]{ll}' "$$td/lt.tex" && grep -Fq '\endhead' "$$td/lt.tex" || { echo "FAIL: longtable tex"; exit 1; }; \
+	   echo "  edge cases (spans, figure, natbib/bibtex, dynamic quotes, longtable) OK"; \
 	 fi
 	@echo "All tests passed."
 

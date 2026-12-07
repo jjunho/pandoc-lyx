@@ -1229,7 +1229,7 @@ local function render_cell(cell, opts)
   return concat(parts, cr)
 end
 
-local function render_table(tbl, opts, forced_style, col_widths_spec)
+local function render_table(tbl, opts, forced_style, col_widths_spec, is_long, long_align)
   local ncols = #tbl.colspecs
   local all_rows = {}
   local row_flags = { header_last = {}, foot_first = {} }
@@ -1355,11 +1355,20 @@ local function render_table(tbl, opts, forced_style, col_widths_spec)
     end
   end
 
+  local feat_parts = {}
+  if booktabs then
+    table.insert(feat_parts, 'booktabs="true"')
+  end
+  if is_long then
+    table.insert(feat_parts, 'islongtable="true"')
+    table.insert(feat_parts, 'longtabularalignment="' .. (long_align or 'left') .. '"')
+  else
+    table.insert(feat_parts, 'tabularvalignment="middle"')
+  end
   local lines = {
     T('\\begin_inset Tabular'),
     T('<lyxtabular version="3" rows="' .. total_rows .. '" columns="' .. ncols .. '">'),
-    booktabs and T('<features booktabs="true" tabularvalignment="middle">')
-      or T('<features tabularvalignment="middle">'),
+    T('<features ' .. table.concat(feat_parts, ' ') .. '>'),
   }
 
   for _, spec in ipairs(col_specs) do
@@ -1371,7 +1380,8 @@ local function render_table(tbl, opts, forced_style, col_widths_spec)
   end
 
   for r = 1, total_rows do
-    table.insert(lines, T('<row>'))
+    local row_tag = (is_long and all_rows[r].section == 'head') and '<row endhead="true">' or '<row>'
+    table.insert(lines, T(row_tag))
     for c = 1, ncols do
       local slot = grid[r][c]
       local attr = table_cell_attr(slot, c, ncols, r, total_rows, row_flags, style)
@@ -1609,6 +1619,9 @@ local function merge_div_opts(blk, base_opts)
     elseif cls:includes('booktabs') then
       o.table_style = 'booktabs'
     end
+    if cls:includes('longtable') then
+      o.longtable = true
+    end
   end
   if blk.attributes then
     if ext_enabled('enumitem') and blk.attributes['list-opts'] and blk.attributes['list-opts'] ~= '' then
@@ -1645,14 +1658,16 @@ local function render_table_block(blk, div_opts, opts)
   end
   local cw = (blk.attributes and blk.attributes.colwidths) or t_opts.colwidths
   local stretch = (blk.attributes and blk.attributes.arraystretch) or t_opts.arraystretch
-  local tbl_doc = render_table(blk, opts, t_opts.table_style, cw)
+  local is_long = not inside_inset
+    and (t_opts.longtable == true or (blk.classes and blk.classes:includes('longtable')) or state.longtables == true)
+  local tbl_doc = render_table(blk, opts, t_opts.table_style, cw, is_long, t_opts.align)
   if render_doc(tbl_doc) == '' then
     return T('')
   end
   local rendered = wrap_arraystretch(tbl_doc, stretch)
   local cap_inlines = extract_caption_inlines(blk.caption and blk.caption.long)
   local label = (blk.identifier and blk.identifier ~= '') and blk.identifier or nil
-  if #cap_inlines > 0 and not inside_inset then
+  if #cap_inlines > 0 and not inside_inset and not is_long then
     local cap = S.Inlines(cap_inlines, opts)
     return LAY_OPTS('Standard', FLOAT('table', rendered, cap, label, true), t_opts)
   end
@@ -1661,6 +1676,9 @@ local function render_table_block(blk, div_opts, opts)
       { key = 'LatexCommand', val = 'label' },
       { key = 'name', val = label },
     }) .. rendered
+  end
+  if is_long then
+    t_opts.align = nil
   end
   return LAY_OPTS(inside_inset and 'Plain Layout' or 'Standard', rendered, t_opts)
 end
@@ -1803,6 +1821,7 @@ render_div = function(blk, base_opts, opts)
     or div_opts.size
     or div_opts.list_opts
     or div_opts.table_style
+    or div_opts.longtable
     or div_opts.colwidths
     or div_opts.arraystretch
   then
@@ -2084,6 +2103,7 @@ local function prepare_template_vars(doc, opts)
     state.table_style = 'booktabs'
   end
   state.center_tables = get_opt_bool(meta, vars, 'center-tables') == true
+  state.longtables = get_opt_bool(meta, vars, 'longtables') == true
 
   local colorlinks_on = get_opt_bool(meta, vars, 'colorlinks') == true
   local hyperref = (get_opt_bool(meta, vars, 'hyperref') == true) or colorlinks_on
