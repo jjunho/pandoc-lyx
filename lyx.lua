@@ -1103,8 +1103,26 @@ render_div = function(blk, base_opts, opts)
     return LAY(wrap_layout, INS('VSpace', sz, nil, nil))
   end
   if ext_enabled('tcolorbox') and (blk.classes:includes('colorbox') or blk.classes:includes('tcolorbox')) then
-    local inner = INS('Flex', 'Color Box', {{key = 'status', val = 'open'}},
-      render_inset_blocks(blk.content, div_opts, opts))
+    local parts = {}
+    local opt_items = {}
+    local box_title = blk.attributes.title
+    if box_title and box_title ~= '' then
+      table.insert(opt_items, 'title={' .. box_title .. '}')
+    end
+    local box_options = blk.attributes.options or blk.attributes.opts
+    if box_options and box_options ~= '' then
+      table.insert(opt_items, box_options)
+    end
+    if #opt_items > 0 then
+      table.insert(parts, LAY('Plain Layout',
+        INS('Argument', '1', {{key = 'status', val = 'open'}},
+          LAY('Plain Layout', E(table.concat(opt_items, ', '))))))
+    end
+    local body = render_inset_blocks(blk.content, div_opts, opts)
+    if render_doc(body) ~= '' then
+      table.insert(parts, body)
+    end
+    local inner = INS('Flex', 'Color Box', {{key = 'status', val = 'open'}}, concat(parts, cr))
     return LAY_OPTS(wrap_layout, inner, div_opts)
   end
   if ext_enabled('multicol') and blk.classes:includes('multicol') then

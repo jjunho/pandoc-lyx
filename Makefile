@@ -44,6 +44,7 @@ $(OUT_DIR)/tcolorbox.lyx: test/tcolorbox.md $(WRITER) | $(OUT_DIR)
 	$(call check_lyx,$@)
 	@grep -qx "tcolorbox" $@ || { echo "FAIL: tcolorbox module missing"; exit 1; }
 	@grep -q "Flex Color Box" $@ || { echo "FAIL: Flex Color Box missing"; exit 1; }
+	@grep -q "title={Example Box}, colback=gray!10" $@ || { echo "FAIL: tcolorbox Argument 1 options missing"; exit 1; }
 
 $(OUT_DIR)/enumitem.lyx: test/enumitem.md $(WRITER) | $(OUT_DIR)
 	$(PANDOC) -s -t ./$(WRITER)+enumitem $< -o $@
