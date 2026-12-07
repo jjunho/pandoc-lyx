@@ -3,12 +3,29 @@ WRITER := lyx.lua
 OUT_DIR := test/output
 PREFIX ?= $(HOME)/.local/share/pandoc
 
-.PHONY: all test test-pdf lint install clean
+.PHONY: all test test-pdf lint format install clean
 
 all: lint test
 
 lint:
-	luac -p $(WRITER) && echo "  Lua syntax OK"
+	@luac -p $(WRITER) && echo "  Lua syntax OK"
+	@leaks=$$(luac -l -p $(WRITER) | grep 'SETTABUP.*_ENV' | grep -Ev '"(Extensions|Template|Writer)"' || true); \
+	 if [ -n "$$leaks" ]; then echo "FAIL: unexpected global assignments:"; echo "$$leaks"; exit 1; fi; \
+	 echo "  Lua globals OK"
+	@if command -v luacheck >/dev/null 2>&1; then \
+	   luacheck $(WRITER) && echo "  luacheck OK"; \
+	 else \
+	   echo "  luacheck skipped (not installed)"; \
+	 fi
+	@if command -v stylua >/dev/null 2>&1; then \
+	   stylua --check $(WRITER) && echo "  stylua OK"; \
+	 else \
+	   echo "  stylua skipped (not installed)"; \
+	 fi
+
+format:
+	@command -v stylua >/dev/null 2>&1 || { echo "stylua not installed (install via cargo install stylua)"; exit 1; }
+	stylua $(WRITER)
 
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
@@ -21,9 +38,12 @@ define check_lyx
 	 echo "  $(1): layout $$bl/$$el | inset $$bi/$$ei"; \
 	 [ "$$bl" = "$$el" ] && [ "$$bi" = "$$ei" ] || { echo "FAIL: imbalanced tags in $(1)"; exit 1; }
 	@if command -v lyx >/dev/null 2>&1; then \
-	   udir=""; \
-	   if [ ! -w "$$HOME/.lyx" ]; then mkdir -p /tmp/lyx_userdir; udir="-userdir /tmp/lyx_userdir"; fi; \
-	   lyx $$udir -batch $(1) >/dev/null && echo "  lyx -batch OK: $(1)"; \
+	   err=$$(mktemp); udir_tmp=""; udir=""; \
+	   trap 'rm -f "$$err"; [ -n "$$udir_tmp" ] && rm -rf "$$udir_tmp"' EXIT; \
+	   if [ ! -w "$$HOME/.lyx" ]; then udir_tmp=$$(mktemp -d); udir="-userdir $$udir_tmp"; fi; \
+	   lyx $$udir -e pdflatex $(1) >/dev/null 2>"$$err" || { echo "FAIL: lyx export failed for $(1)"; cat "$$err"; exit 1; }; \
+	   if [ -s "$$err" ]; then echo "FAIL: lyx emitted parser/export errors for $(1):"; cat "$$err"; exit 1; fi; \
+	   echo "  lyx -e pdflatex OK (clean): $(1)"; \
 	 fi
 endef
 
@@ -32,6 +52,21 @@ $(OUT_DIR)/core.lyx: test/core.md $(WRITER) | $(OUT_DIR)
 	$(call check_lyx,$@)
 	@! grep -q "^\\\\begin_modules" $@ || { echo "FAIL: core.lyx must not emit modules"; exit 1; }
 	@! grep -q "Flex Multiple Columns" $@ || { echo "FAIL: disabled +multicol leaked into core.lyx"; exit 1; }
+	@head -n 1 $@ | grep -Fq "#LyX 2.5 created this file." || { echo "FAIL: wrong LyX version header"; exit 1; }
+	@tex=$${@%.lyx}.tex; if [ -f "$$tex" ]; then \
+	   grep -Fq 'colorlinks=true' "$$tex" || { echo "FAIL: colorlinks=true missing in core.tex"; exit 1; }; \
+	   grep -Fq '\begin{abstract}' "$$tex" && grep -Fq 'Second paragraph of the abstract.' "$$tex" || { echo "FAIL: abstract missing in core.tex"; exit 1; }; \
+	   grep -Fq '\rule[0.5ex]{1\columnwidth}{1pt}' "$$tex" || { echo "FAIL: HorizontalRule missing in core.tex"; exit 1; }; \
+	   grep -Fq '\href{mailto:user@example.org}{Contact}' "$$tex" || { echo "FAIL: mailto href broken in core.tex"; exit 1; }; \
+	   grep -Fq '\hyperref[sec:intro]{Section 1}' "$$tex" || { echo "FAIL: named internal ref missing in core.tex"; exit 1; }; \
+	   grep -Fq '\nameref{sec:intro}' "$$tex" || { echo "FAIL: nameref missing in core.tex"; exit 1; }; \
+	   grep -Fq '\item [{Multi-word~Term}]' "$$tex" || { echo "FAIL: multi-word DefinitionList broken in core.tex"; exit 1; }; \
+	   grep -Fq '\begin{verse}' "$$tex" || { echo "FAIL: LineBlock verse missing in core.tex"; exit 1; }; \
+	   grep -Fq '\begin{align}' "$$tex" || { echo "FAIL: align math missing in core.tex"; exit 1; }; \
+	   grep -Fq '\caption{Booktabs sample table}\label{tbl:booktabs}' "$$tex" || { echo "FAIL: table caption/label missing in core.tex"; exit 1; }; \
+	   grep -Fq '\noindent\emph{Second line of multi-line ERT}' "$$tex" || { echo "FAIL: multi-line ERT collapsed in core.tex"; exit 1; }; \
+	   ! grep -Fq '\starttext' "$$tex" || { echo "FAIL: {=context} raw block leaked into core.tex"; exit 1; }; \
+	 fi
 
 $(OUT_DIR)/multicol.lyx: test/multicol.md $(WRITER) | $(OUT_DIR)
 	$(PANDOC) -s -t ./$(WRITER)+multicol $< -o $@
@@ -51,6 +86,14 @@ $(OUT_DIR)/enumitem.lyx: test/enumitem.md $(WRITER) | $(OUT_DIR)
 	$(call check_lyx,$@)
 	@grep -qx "enumitem" $@ || { echo "FAIL: enumitem module missing"; exit 1; }
 	@grep -q "Argument 1" $@ || { echo "FAIL: enumitem Argument 1 missing"; exit 1; }
+	@tex=$${@%.lyx}.tex; if [ -f "$$tex" ]; then \
+	   grep -Fq '[label=\Alph*.]' "$$tex" || { echo "FAIL: UpperAlpha missing in enumitem.tex"; exit 1; }; \
+	   grep -Fq '[label=\alph*.]' "$$tex" || { echo "FAIL: LowerAlpha missing in enumitem.tex"; exit 1; }; \
+	   grep -Fq '[label=\Roman*.]' "$$tex" || { echo "FAIL: UpperRoman missing in enumitem.tex"; exit 1; }; \
+	   grep -Fq '[label=(\roman*)]' "$$tex" || { echo "FAIL: LowerRoman TwoParens missing in enumitem.tex"; exit 1; }; \
+	   grep -Fq '[start=3]' "$$tex" || { echo "FAIL: start=3 missing in enumitem.tex"; exit 1; }; \
+	   grep -Fq '[label=\alph*)]' "$$tex" || { echo "FAIL: LowerAlpha OneParen missing in enumitem.tex"; exit 1; }; \
+	 fi
 
 test: $(OUT_DIR)/core.lyx $(OUT_DIR)/multicol.lyx $(OUT_DIR)/tcolorbox.lyx $(OUT_DIR)/enumitem.lyx
 	@# Verify fragment mode (without -s) emits body layouts only
@@ -59,7 +102,7 @@ test: $(OUT_DIR)/core.lyx $(OUT_DIR)/multicol.lyx $(OUT_DIR)/tcolorbox.lyx $(OUT
 	 ! echo "$$frag" | grep -q "^\\\\begin_header" || { echo "FAIL: fragment must not emit header"; exit 1; }; \
 	 echo "  fragment mode OK"
 	@# Verify -H (include-in-header), -V variables, and --top-level-division
-	@tmp=$$(mktemp); trap "rm -f $$tmp" EXIT; \
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	 printf '\\usepackage{lipsum}\n' > "$$tmp"; \
 	 out=$$(printf '# Ch 1\n\nHi\n' | $(PANDOC) -s -H "$$tmp" -V lyx-modules=theorems-std -V documentclass=book --top-level-division=chapter -t ./$(WRITER)+multicol); \
 	 echo "$$out" | grep -Fqx '\textclass book' || { echo "FAIL: -V documentclass"; exit 1; }; \
@@ -67,7 +110,28 @@ test: $(OUT_DIR)/core.lyx $(OUT_DIR)/multicol.lyx $(OUT_DIR)/tcolorbox.lyx $(OUT
 	 echo "$$out" | grep -Fqx 'theorems-std' || { echo "FAIL: -V lyx-modules"; exit 1; }; \
 	 echo "$$out" | grep -Fqx 'multicol' || { echo "FAIL: +multicol module"; exit 1; }; \
 	 echo "$$out" | grep -Fqx '\begin_layout Chapter' || { echo "FAIL: --top-level-division=chapter"; exit 1; }; \
+	 out2=$$(printf 'Hi\n' | $(PANDOC) -s -V lyx-textclass=memoir -t ./$(WRITER)); \
+	 echo "$$out2" | grep -Fqx '\textclass memoir' || { echo "FAIL: -V lyx-textclass"; exit 1; }; \
 	 echo "  CLI flags (-H, -V, --top-level-division) OK"
+	@# Verify HTML colspan/rowspan, Figure caption+label+width=50%, natbib+biblio, and dynamic quotes
+	@if command -v lyx >/dev/null 2>&1; then \
+	   td=$$(mktemp -d); err=$$(mktemp); udir=""; \
+	   trap 'rm -rf "$$td" "$$err"' EXIT; \
+	   if [ ! -w "$$HOME/.lyx" ]; then mkdir -p "$$td/lyxuser"; udir="-userdir $$td/lyxuser"; fi; \
+	   printf '<table><caption>Spans</caption><thead><tr><th colspan="2">H</th><th>R</th></tr></thead><tbody><tr><td rowspan="2">T</td><td>B1</td><td>C1</td></tr><tr><td>B2</td><td>C2</td></tr></tbody></table>\n' \
+	     | $(PANDOC) -s -f html -t ./$(WRITER) -o "$$td/span.lyx"; \
+	   lyx $$udir -e pdflatex "$$td/span.lyx" >/dev/null 2>"$$err" && [ ! -s "$$err" ] || { echo "FAIL: colspan/rowspan lyx export"; cat "$$err"; exit 1; }; \
+	   grep -Fq '\multicolumn{2}' "$$td/span.tex" && grep -Fq '\multirow{2}{*}{T}' "$$td/span.tex" || { echo "FAIL: colspan/rowspan tex"; exit 1; }; \
+	   printf '![Cap](img.png){#fig:x width=50%%}\n' | $(PANDOC) -s -t ./$(WRITER) -o "$$td/fig.lyx"; \
+	   lyx $$udir -e pdflatex "$$td/fig.lyx" >/dev/null 2>"$$err" && [ ! -s "$$err" ] || { echo "FAIL: figure lyx export"; cat "$$err"; exit 1; }; \
+	   grep -Fq 'width=0.5\columnwidth' "$$td/fig.tex" && grep -Fq '\caption{Cap}\label{fig:x}' "$$td/fig.tex" || { echo "FAIL: figure width/label tex"; exit 1; }; \
+	   printf -- '---\nlang: fr\ncite-engine: natbib\nbibliography: refs.bib\n---\n\n"Bonjour" [cf. @k, p. 4].\n' \
+	     | $(PANDOC) -s -t ./$(WRITER) -o "$$td/bib.lyx"; \
+	   lyx $$udir -e pdflatex "$$td/bib.lyx" >/dev/null 2>"$$err" && [ ! -s "$$err" ] || { echo "FAIL: bib/quotes lyx export"; cat "$$err"; exit 1; }; \
+	   grep -Fq '\og Bonjour\fg{}' "$$td/bib.tex" || { echo "FAIL: French dynamic quotes"; exit 1; }; \
+	   grep -Fq '\citep[cf.][p.' "$$td/bib.tex" && grep -Fq '\bibliography{refs}' "$$td/bib.tex" || { echo "FAIL: natbib/bibtex"; exit 1; }; \
+	   echo "  edge cases (spans, figure, natbib/bibtex, dynamic quotes) OK"; \
+	 fi
 	@echo "All tests passed."
 
 test-pdf: $(OUT_DIR)/core.lyx $(OUT_DIR)/multicol.lyx $(OUT_DIR)/tcolorbox.lyx $(OUT_DIR)/enumitem.lyx
@@ -77,9 +141,13 @@ test-pdf: $(OUT_DIR)/core.lyx $(OUT_DIR)/multicol.lyx $(OUT_DIR)/tcolorbox.lyx $
 	   tmp=$$(mktemp -d); \
 	   cp $$f $$tmp/; \
 	   udir=""; \
-	   if [ ! -w "$$HOME/.lyx" ]; then mkdir -p /tmp/lyx_userdir; udir="-userdir /tmp/lyx_userdir"; fi; \
-	   (cd $$tmp && lyx $$udir -e pdflatex $$base.lyx >/dev/null 2>&1 && \
-	    pdflatex -interaction=nonstopmode $$base.tex >/dev/null 2>&1) || { rm -rf $$tmp; echo "FAIL: PDF compilation failed for $$base"; exit 1; }; \
+	   if [ ! -w "$$HOME/.lyx" ]; then mkdir -p "$$tmp/lyxuser"; udir="-userdir $$tmp/lyxuser"; fi; \
+	   if ! (cd $$tmp && lyx $$udir -e pdflatex $$base.lyx >$$base.lyx.log 2>&1 && \
+	         pdflatex -interaction=nonstopmode $$base.tex >$$base.pdf.log 2>&1); then \
+	     echo "FAIL: PDF compilation failed for $$base"; \
+	     grep -A2 '^!' "$$tmp/$$base.pdf.log" 2>/dev/null | head -n 20 || tail -n 20 "$$tmp/$$base.lyx.log"; \
+	     rm -rf $$tmp; exit 1; \
+	   fi; \
 	   [ -f "$$tmp/$$base.pdf" ] || { rm -rf $$tmp; echo "FAIL: PDF not generated for $$base"; exit 1; }; \
 	   rm -rf $$tmp; \
 	   echo "  PDF OK: $$base.pdf"; \

@@ -8,7 +8,7 @@ An idiomatic, single-file Pandoc custom Lua writer that converts any Pandoc-supp
 
 ## Requirements
 
-- [Pandoc](https://pandoc.org/) 2.17.2+ (tested with Pandoc 3.11)
+- [Pandoc](https://pandoc.org/) 3.0+ (tested with Pandoc 3.11)
 - [LyX](https://www.lyx.org/) 2.5+ (format 643) to open or compile `.lyx` files
 
 ## Installation
@@ -50,7 +50,7 @@ Enabling an extension both activates its writer support and declares the corresp
 | --- | --- | --- |
 | `+multicol` | `multicol` | `::: {.multicol cols="2"}` (optional `.ragged` / `ragged="true"`) and `[]{.columnbreak}` |
 | `+tcolorbox` | `tcolorbox` | `::: {.colorbox}` or `::: {.tcolorbox}` (optional `title="..."`, `options="..."` / `opts="..."`) |
-| `+enumitem` | `enumitem` | Alphabetical/Roman ordered lists (`A.`, `a.`, `I.`, `i.`), `::: {.compact}`, and `list-opts="..."` |
+| `+enumitem` | `enumitem` | Alphabetical/Roman ordered lists (`A.  `, `a.`, `I.`, `i.`), custom `start` and delimiters (`a)`, `(i)`), `::: {.compact}`, and `list-opts="..."` |
 
 To declare additional raw LyX modules (for use with raw LyX blocks or custom templates), pass `lyx-modules` in YAML metadata or `-V lyx-modules=theorems-std`.
 
@@ -60,8 +60,8 @@ Standard Pandoc LaTeX/document variables work out of the box in YAML frontmatter
 
 | Variable | Example | LyX header setting |
 | --- | --- | --- |
-| `title`, `author`, `date`, `abstract` | `author: [Alice, Bob]` | `Title`, `Author`, `Date`, `Abstract` layouts |
-| `documentclass` | `article`, `report`, `book`, `memoir` | `\textclass` (default: `article`) |
+| `title`, `author`, `date`, `abstract` | `author: [Alice, Bob]` | `Title`, `Author`, `Date`, `Abstract` layouts (supports multi-paragraph `abstract`) |
+| `documentclass` | `article`, `report`, `book`, `memoir` | `\textclass` (default: `article`; override via `lyx-textclass`) |
 | `lang` | `en`, `pt-BR`, `de`, `fr`, `ko`, … | `\language` (BCP-47 mapped to LyX babel names; override with `lyx-language`) |
 | `fontsize` | `10pt`, `11pt`, `12pt` | `\paperfontsize` |
 | `papersize` | `a4`, `letter`, `b4`, … | `\papersize` |
@@ -69,7 +69,8 @@ Standard Pandoc LaTeX/document variables work out of the box in YAML frontmatter
 | `linestretch` | `1`, `1.5`, `2`, `1.25` | `\spacing` (`single`, `onehalf`, `double`, `other`) |
 | `mainfont`, `sansfont`, `monofont` | `tgpagella` or `"Libertinus Serif"` | `\font_roman`, `\font_sans`, `\font_typewriter` (set `use-non-tex-fonts: true` for system fonts) |
 | `header-includes` | YAML list or `-H preamble.tex` | `\begin_preamble ... \end_preamble` |
-| `colorlinks` / `hyperref` | `true` | `\use_hyperref true` |
+| `colorlinks` / `hyperref` | `true` | `\use_hyperref true` (and `\pdf_colorlinks true` when `colorlinks: true`) |
+| `cite-engine`, `biblio-style`, `bibliography` | `natbib`, `plainnat`, `refs.bib` | `\cite_engine`, `\biblio_style`, and `CommandInset bibtex` (placed at `#refs` div if present, else at end of document) |
 | `indent` | `false` | `\paragraph_separation skip` (default: `indent`) |
 | `secnumdepth`, `toc-depth` | `3` | `\secnumdepth`, `\tocdepth` |
 | `toc` / `--toc` | flag or `true` | `\begin_inset CommandInset toc` |
@@ -102,16 +103,17 @@ variables:
 Supported out of the box (no modules required):
 
 - Headings (including `{.unnumbered}` → `Section*` / `Chapter*`, and `--top-level-division`)
-- Paragraphs, hard line breaks (`\` or `[]{.newline}`), block quotes, line blocks, code blocks (`LyX-Code`), horizontal rules
-- Inline emphasis, bold, inline code, strikeout, underline, small caps, superscript, subscript, quotes, inline/display math, footnotes, citations, internal `#ref` links, external URLs, images/figures (with `width`, `height`, `scale`, `keepAspectRatio`)
-- Tables (`booktabs`, `grid`, `borderless`, column alignments, proportional widths from Pandoc or `colwidths="30,70"`, `arraystretch="1.25"`)
-- Core LyX helpers: Div classes `.center`, `.left`, `.right`, `.noindent`, `.singlespace`, `.onehalf`, `.doublespace`, `.pagebreak`/`.newpage`, `.vspace` (`size="smallskip|medskip|bigskip|..."`), size classes (`.tiny` … `.largest`); Span classes `.phantom`, `.hfill`, `.hrulefill`, `.hspacefill`, `.newline`; raw blocks/inlines (`{=lyx}` and `{=latex}`)
+- Paragraphs, hard line breaks (`\` or `[]{.newline}`), block quotes (with nested lists/quotes via `\begin_deeper`), definition lists (multi-word protected terms + nested blocks), line blocks (`Verse` layout with native `\hspace*{}`), code blocks (`LyX-Code`), horizontal rules (`CommandInset line`)
+- Inline emphasis (including nested emphasis), bold, inline code, strikeout, underline, small caps, superscript, subscript, dynamic language-aware quotes, inline/display math (including top-level AMS environments like `align`), footnotes, citations (`basic`, `natbib`, `biblatex` with prefix/suffix/mode), internal cross-references (`[](#id)`, `[](#id){.formatted|.nameref|.pageref|.eqref|.vref}`, or named `\hyperref` links), external URLs and `mailto:` links, images/figures (with `width`, `height`, `scale`, `keepAspectRatio`, normalizing `%` → `col%` and `px` → `pt`)
+- Tables (`booktabs`, `grid`, `borderless`, captions + labels via `Float table`, `colspan`/`rowspan`, column & cell alignments, proportional widths from Pandoc or `colwidths="30,70"`, `arraystretch="1.25"`)
+- Core LyX helpers: Div classes `.center`, `.left`, `.right`, `.noindent`, `.singlespace`, `.onehalf`, `.doublespace`, `.pagebreak`/`.newpage`, `.vspace` (`size="smallskip|medskip|bigskip|..."`), size classes (`.tiny` … `.largest`), `#id` labels; Span classes `.phantom`, `.hfill`, `.hrulefill`, `.hspacefill`, `.newline`; raw blocks/inlines (`{=lyx}` and `{=latex}` / `{=tex}`, including multi-line ERT)
 
-## Testing
+## Testing & Linting
 
 ```bash
-make lint      # Lua syntax check (luac -p)
-make test      # Convert core + each opt-in module and validate with lyx -batch
+make lint      # Lua syntax & global-leak check (luac), plus luacheck & stylua --check if installed
+make format    # Format lyx.lua with stylua (stylua.toml)
+make test      # Convert fixtures + edge cases and validate zero-error LyX export (lyx -e pdflatex)
 make test-pdf  # Export to LaTeX via LyX and compile every fixture with pdflatex
 ```
 

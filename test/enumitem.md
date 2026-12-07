@@ -8,14 +8,23 @@ geometry: margin=2cm
 
 # Custom List Styles
 
-A. Uppercase alphabetical item one
-B. Uppercase alphabetical item two
+A.  Uppercase alphabetical item one
+B.  Uppercase alphabetical item two
 
 a. Lowercase alphabetical item one
 b. Lowercase alphabetical item two
 
-i. Lowercase roman item one
-ii. Lowercase roman item two
+I. Uppercase roman item one
+II. Uppercase roman item two
+
+(i) Lowercase roman parenthesized item one
+(ii) Lowercase roman parenthesized item two
+
+3. Starting at three
+4. Continuing at four
+
+a) One-paren alphabetical item one
+b) One-paren alphabetical item two
 
 # Compact Lists
 
